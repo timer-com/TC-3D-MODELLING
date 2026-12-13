@@ -1,0 +1,738 @@
+# КОМПАС-Web 3D — Компактная САПР
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>КОМПАС-Web 3D</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    :root { --bg:#1b1e23; --pan:#252930; --hdr:#16181c; --hov:#323842; --acc:#1890ff; --brd:#363c46; --txt:#e6e9ef; --dim:#9aa3b2; }
+    * { box-sizing:border-box; margin:0; padding:0; user-select:none; font-family:system-ui,sans-serif; }
+    body, html { width:100%; height:100%; overflow:hidden; background:var(--bg); color:var(--txt); font-size:12px; }
+    .app { display:flex; flex-direction:column; width:100vw; height:100vh; }
+    .bar { background:var(--hdr); border-bottom:1px solid var(--brd); display:flex; align-items:center; padding:4px 8px; gap:4px; flex-wrap:wrap; }
+    .badge { background:var(--acc); padding:2px 6px; border-radius:3px; font-weight:700; color:#fff; margin-right:4px; }
+    .btn { background:var(--pan); border:1px solid var(--brd); color:var(--txt); padding:4px 8px; border-radius:3px; cursor:pointer; font-size:11px; text-decoration:none; display:inline-flex; align-items:center; }
+    .btn:hover, .btn.act { background:var(--acc); border-color:var(--acc); color:#fff; }
+    .main { display:flex; flex:1; overflow:hidden; position:relative; }
+    .side { width:235px; background:var(--pan); border-right:1px solid var(--brd); display:flex; flex-direction:column; overflow-y:auto; }
+    .side.r { border-right:none; border-left:1px solid var(--brd); padding:8px; gap:8px; }
+    .hdr { padding:6px 8px; background:#1f2228; border-bottom:1px solid var(--brd); font-weight:600; display:flex; justify-content:space-between; }
+    .item { display:flex; justify-content:space-between; align-items:center; padding:5px 8px; border-bottom:1px solid #2d323b; cursor:pointer; }
+    .item:hover { background:var(--hov); }
+    .item.sel { background:rgba(24,144,255,.25); border-left:3px solid var(--acc); }
+    .item.sec { border-right:3px solid #fa8c16; }
+    .view { flex:1; position:relative; background:radial-gradient(circle,#2d3440,#16181c); overflow:hidden; }
+    canvas { width:100%; height:100%; display:block; }
+    .hud { position:absolute; top:8px; left:8px; display:flex; gap:4px; flex-wrap:wrap; }
+    .vc { position:absolute; top:8px; right:8px; display:grid; grid-template-columns:repeat(3,1fr); gap:2px; background:rgba(22,24,28,.85); padding:4px; border-radius:4px; border:1px solid var(--brd); }
+    .row { display:flex; justify-content:space-between; align-items:center; gap:4px; }
+    .g3 { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; }
+    input, select, textarea { width:100%; background:#14171c; border:1px solid var(--brd); color:#fff; padding:4px; border-radius:3px; font-size:11px; }
+    .modal { position:absolute; inset:16px; background:#1b1f26; border:2px solid var(--acc); border-radius:6px; z-index:20; display:none; flex-direction:column; }
+    .modal.open { display:flex; }
+    .guide-body { flex:1; overflow-y:auto; padding:14px; line-height:1.55; user-select:text; display:flex; flex-direction:column; gap:10px; }
+    .g-card { background:#232832; border:1px solid var(--brd); border-radius:5px; padding:10px; }
+    .g-card h3 { color:#69c0ff; font-size:13px; margin-bottom:5px; }
+    .g-card p, .g-card li { color:#dce2ec; font-size:12px; }
+    .g-card ul { padding-left:18px; display:flex; flex-direction:column; gap:4px; }
+    .kbd { background:#14171c; border:1px solid #454e5e; padding:1px 5px; border-radius:3px; font-family:monospace; color:#fa8c16; font-size:11px; }
+    .toast { position:fixed; bottom:28px; left:50%; transform:translateX(-50%); background:#14171c; border:1px solid var(--acc); padding:6px 14px; border-radius:16px; opacity:0; transition:.2s; pointer-events:none; z-index:50; }
+    .toast.show { opacity:1; }
+    .stat { height:22px; background:var(--hdr); border-top:1px solid var(--brd); display:flex; justify-content:space-between; align-items:center; padding:0 8px; font-size:11px; color:var(--dim); }
+    @media(max-width:680px){ .main{flex-direction:column;} .side{width:100%;height:120px;} }
+  </style>
+</head>
+<body>
+<div class="app">
+  <!-- Верхняя панель инструментов -->
+  <div class="bar">
+    <span class="badge">САПР 3D</span>
+    <button class="btn" onclick="addBody('box')">Блок</button>
+    <button class="btn" onclick="addBody('cyl')">Цилиндр</button>
+    <button class="btn" onclick="addBody('sph')">Сфера</button>
+    <button class="btn" onclick="addBody('cone')">Конус</button>
+    <button class="btn" onclick="addBody('pipe')">Втулка</button>
+    <button class="btn" onclick="addBody('gear')">Шестерня</button>
+    <button class="btn" onclick="addBody('thread')">Резьба М16</button>
+    <button class="btn" onclick="openSketch()">2D Эскиз</button>
+    <span style="color:var(--brd)">|</span>
+    <button class="btn act" id="m-sel" onclick="setMode('sel')">Выбор</button>
+    <button class="btn" id="m-mov" onclick="setMode('mov')">Сдвиг</button>
+    <button class="btn" id="m-rot" onclick="setMode('rot')">Поворот</button>
+    <span style="color:var(--brd)">|</span>
+    <button class="btn" onclick="boolOp('sub')" title="Вычесть [2] из [1]">Вычитание</button>
+    <button class="btn" onclick="boolOp('uni')" title="Объединить [1] и [2]">Объединение</button>
+    <button class="btn" onclick="chamfer()">Фаска/Скругл.</button>
+    <button class="btn" onclick="arrCirc()">Круг. массив</button>
+    <span style="color:var(--brd)">|</span>
+    <button class="btn act" onclick="exportFile('3mf')">💾 .3MF</button>
+    <button class="btn" onclick="exportFile('stl')">💾 .STL</button>
+    <button class="btn" onclick="exportFile('obj')">💾 .OBJ</button>
+    <button class="btn" onclick="clearAll()">Очистить</button>
+    <button class="btn" style="background:#2b3a4a;border-color:#1890ff;color:#69c0ff;font-weight:600;" onclick="document.getElementById('helpModal').classList.add('open')">❓ Обучение</button>
+  </div>
+
+  <div class="main">
+    <!-- Дерево построения -->
+    <div class="side">
+      <div class="hdr"><span>Дерево (<span id="cnt">0</span>)</span><span style="font-size:10px;color:var(--dim)">Ctrl+Клик = [2]</span></div>
+      <div id="tree"></div>
+    </div>
+
+    <!-- 3D Вьюпорт -->
+    <div class="view" id="vWrap">
+      <canvas id="c3d"></canvas>
+      <div class="hud">
+        <button class="btn act" id="st-sh" onclick="setStyle('sh')">Тело</button>
+        <button class="btn" id="st-wr" onclick="setStyle('wr')">Каркас</button>
+        <button class="btn" id="st-xr" onclick="setStyle('xr')">Прозрачн.</button>
+        <button class="btn" id="btn-rl" onclick="toggleRuler()">Рулетка</button>
+      </div>
+      <div class="vc">
+        <button class="btn" onclick="camView(1,1,1)">Изо</button>
+        <button class="btn" onclick="camView(0,1,0.01)">Верх</button>
+        <button class="btn" onclick="camView(0,0,1)">Фронт</button>
+        <button class="btn" onclick="camView(-1,0,0)">Слева</button>
+        <button class="btn" onclick="camView(1,0,0)">Справа</button>
+        <button class="btn" onclick="fitView()">Вписать</button>
+      </div>
+
+      <!-- Модальное окно 2D Эскиза -->
+      <div class="modal" id="skModal">
+        <div class="bar" style="justify-content:space-between;">
+          <b>2D Эскиз (Кликайте точки контура)</b>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <span>Глубина:</span><input type="number" id="extH" value="25" style="width:55px;" />
+            <button class="btn" onclick="skPts=[];drawSk()">Сброс</button>
+            <button class="btn act" onclick="extrudeSk()">✔ Выдавить</button>
+            <button class="btn" onclick="document.getElementById('skModal').classList.remove('open')">✕</button>
+          </div>
+        </div>
+        <div style="flex:1;position:relative;"><canvas id="c2d"></canvas></div>
+      </div>
+
+      <!-- Модальное окно прямого сохранения/копирования файла (БЕЗ BLOB) -->
+      <div class="modal" id="expModal">
+        <div class="bar" style="justify-content:space-between;">
+          <b id="expTitle">Экспорт файла</b>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <a class="btn act" id="dlDirectLink" href="#" download="kompas_model.3mf">⬇ Скачать (data:URL)</a>
+            <a class="btn" id="openHelperTab" href="#" target="_blank" rel="noopener">↗ Открыть окно загрузки</a>
+            <button class="btn" onclick="copyHelperHtml()">⚡ Копировать HTML-файл</button>
+            <button class="btn" onclick="copyExpText()">📋 Копировать текст</button>
+            <button class="btn" onclick="document.getElementById('expModal').classList.remove('open')">✕</button>
+          </div>
+        </div>
+        <div style="padding:8px;flex:1;display:flex;flex-direction:column;gap:6px;overflow-y:auto;">
+          <div style="background:#232832;border:1px solid #363c46;padding:8px;border-radius:4px;font-size:11px;line-height:1.45;color:#dce2ec;">
+            <b>3 способа получить готовый файл <span id="expNameBadge">kompas_model.3mf</span> (без <code>blob:</code>):</b><br/>
+            1. Нажмите <b>«⬇ Скачать (data:URL)»</b> или <b>«↗ Открыть окно загрузки»</b> (откроет отдельную вкладку вне песочницы с кнопкой скачивания).<br/>
+            2. Если браузер блокирует скачивание из встроенного предпросмотра: нажмите <b>«⚡ Копировать HTML-файл»</b>, вставьте в Блокнот, сохраните как <b><code>save.html</code></b> и откройте в браузере — файл скачается автоматически.<br/>
+            3. Для <b>.STL / .OBJ</b> можно также скопировать текст модели ниже и сохранить в файл с нужным расширением.
+          </div>
+          <textarea id="expArea" style="flex:1;min-height:120px;font-family:monospace;resize:none;user-select:text;" readonly></textarea>
+        </div>
+      </div>
+
+      <!-- Встроенное руководство и пошаговое обучение -->
+      <div class="modal" id="helpModal">
+        <div class="bar" style="justify-content:space-between;">
+          <b>📘 Руководство пользователя и обучение «КОМПАС-Web 3D»</b>
+          <div style="display:flex;gap:6px;">
+            <button class="btn act" onclick="runDemoLesson()">▶ Построить учебную деталь (Фланец)</button>
+            <button class="btn" onclick="document.getElementById('helpModal').classList.remove('open')">✕ Закрыть</button>
+          </div>
+        </div>
+        <div class="guide-body">
+          <div class="g-card">
+            <h3>1. Управление камерой и осмотр сцены</h3>
+            <ul>
+              <li><b>Вращение вокруг детали:</b> зажмите <span class="kbd">ЛКМ</span> на пустом месте сетки и двигайте мышь (на телефоне — проведите одним пальцем).</li>
+              <li><b>Сдвиг камеры (Панорама):</b> зажмите <span class="kbd">ПКМ</span> или <span class="kbd">Shift + ЛКМ</span> и перетащите поле.</li>
+              <li><b>Приближение / Отдаление:</b> крутите <span class="kbd">Колёсико мыши</span>.</li>
+              <li><b>Быстрые виды (справа сверху):</b> кнопки <span class="kbd">Изо</span>, <span class="kbd">Верх</span>, <span class="kbd">Фронт</span>, <span class="kbd">Слева</span>, <span class="kbd">Справа</span> мгновенно ставят камеру строго по осям, а <span class="kbd">Вписать</span> центрирует всю сборку на экране.</li>
+            </ul>
+          </div>
+
+          <div class="g-card">
+            <h3>2. Создание базовых 3D-деталей и 2D-эскизов</h3>
+            <ul>
+              <li><b>Готовые объёмные тела:</b> нажимайте <span class="kbd">Блок</span>, <span class="kbd">Цилиндр</span>, <span class="kbd">Сфера</span>, <span class="kbd">Конус</span>, <span class="kbd">Втулка</span>, <span class="kbd">Шестерня</span> или <span class="kbd">Резьба М16</span> — деталь появится в центре координат и добавится в левое «Дерево».</li>
+              <li><b>Своя форма через «2D Эскиз»:</b> нажмите <span class="kbd">2D Эскиз</span>, кликами по сетке расставьте углы контура (минимум 3 точки), укажите высоту в поле <i>«Глубина»</i> и нажмите <span class="kbd">✔ Выдавить</span>.</li>
+            </ul>
+          </div>
+
+          <div class="g-card">
+            <h3>3. Перемещение, поворот и точные размеры</h3>
+            <ul>
+              <li><b>Мышью по сетке:</b> выберите деталь, включите режим <span class="kbd">Сдвиг</span> (шаг привязки 5 мм) или <span class="kbd">Поворот</span> и тяните деталь мышью. После работы верните режим <span class="kbd">Выбор</span>.</li>
+              <li><b>Точно по цифрам (правая панель):</b> введите координаты <b>X, Y, Z</b> в миллиметрах, углы поворота в градусах или коэффициенты масштаба.</li>
+              <li><b>Расчёт массы (МЦХ):</b> выберите материал (<i>Сталь, Алюминий, Латунь, Пластик</i>) — программа автоматически вычислит габариты, объём в см³ и вес детали в граммах.</li>
+            </ul>
+          </div>
+
+          <div class="g-card">
+            <h3>4. Практический урок: Как сделать отверстие (Булево вычитание)</h3>
+            <p>В инженерных САПР отверстия и пазы делаются вычитанием одной детали из другой:</p>
+            <ul>
+              <li><b>Шаг 1:</b> Создайте основную деталь, например <span class="kbd">Блок</span>.</li>
+              <li><b>Шаг 2:</b> Создайте вырезающий инструмент, например <span class="kbd">Цилиндр</span> (он появится внутри блока). При необходимости подвиньте его.</li>
+              <li><b>Шаг 3:</b> Кликните левой кнопкой по <b>Блоку</b> — он станет основным телом <span class="kbd">[1]</span> (голубые рёбра).</li>
+              <li><b>Шаг 4:</b> Зажмите клавишу <span class="kbd">Ctrl</span> и кликните по <b>Цилиндру</b> (в Дереве слева или на сцене) — он станет инструментом <span class="kbd">[2]</span> (оранжевые рёбра).</li>
+              <li><b>Шаг 5:</b> Нажмите <span class="kbd">Вычитание</span> на верхней панели — цилиндр вырежет сквозное отверстие в блоке! Кнопка <span class="kbd">Объединение</span>, наоборот, склеит два тела в одно.</li>
+            </ul>
+          </div>
+
+          <div class="g-card">
+            <h3>5. Фаски, круговые массивы, рулетка и сохранение (.3MF / .STL)</h3>
+            <ul>
+              <li><b>Фаска/Скругл.:</b> аккуратно снимает фаску по контуру выбранной детали.</li>
+              <li><b>Круг. массив:</b> размножает выбранную деталь по кругу (6 копий вокруг центра координат — удобно для болтов и отверстий фланца).</li>
+              <li><b>Рулетка:</b> нажмите <span class="kbd">Рулетка</span> и кликните по любым двум точкам модели — внизу появится точное расстояние в миллиметрах.</li>
+              <li><b>Сохранение:</b> нажмите <span class="kbd">💾 .3MF</span>, <span class="kbd">💾 .STL</span> или <span class="kbd">💾 .OBJ</span> и выберите удобный способ сохранения в открывшемся окне.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Панель свойств и МЦХ -->
+    <div class="side r">
+      <div class="hdr"><span>Параметры и МЦХ</span></div>
+      <div id="noSel" style="color:var(--dim);text-align:center;padding:12px;">Выберите тело для редактирования или откройте «❓ Обучение»</div>
+      <div id="props" style="display:none;flex-direction:column;gap:8px;">
+        <div class="row"><span>Имя:</span><input id="pName" oninput="applyUI()" /></div>
+        <div class="row"><span>Материал:</span>
+          <select id="pMat" onchange="applyUI(true)">
+            <option value="7850|#8c9ba5">Сталь 45 (7850 кг/м³)</option>
+            <option value="2780|#c8d2dc">Алюминий (2780 кг/м³)</option>
+            <option value="8500|#d4af37">Латунь (8500 кг/м³)</option>
+            <option value="1050|#2b8cbe">Пластик ABS (1050 кг/м³)</option>
+          </select>
+        </div>
+        <div>Положение (мм):<div class="g3"><input type="number" step="5" id="px" oninput="applyUI()"><input type="number" step="5" id="py" oninput="applyUI()"><input type="number" step="5" id="pz" oninput="applyUI()"></div></div>
+        <div>Поворот (°):<div class="g3"><input type="number" step="15" id="rx" oninput="applyUI()"><input type="number" step="15" id="ry" oninput="applyUI()"><input type="number" step="15" id="rz" oninput="applyUI()"></div></div>
+        <div>Масштаб:<div class="g3"><input type="number" step="0.1" min="0.1" id="sx" oninput="applyUI()"><input type="number" step="0.1" min="0.1" id="sy" oninput="applyUI()"><input type="number" step="0.1" min="0.1" id="sz" oninput="applyUI()"></div></div>
+        <div id="mcx" style="background:#181b20;padding:6px;border-radius:4px;line-height:1.5;color:var(--dim);"></div>
+        <button class="btn" onclick="dupSel()">Дублировать</button>
+        <button class="btn" style="border-color:#e04f5f;color:#ff7875;" onclick="delSel()">Удалить (Del)</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <div class="stat"><span id="stMsg">Сцена пуста. ЛКМ — выбор/вращение, ПКМ — панорама, Ctrl+Клик — 2-е тело.</span><span id="stXYZ">X:0 Y:0 Z:0</span></div>
+</div>
+
+<script>
+// === 1. ЯДРО CSG (БУЛЕВЫ ОПЕРАЦИИ) ===
+class CSG {
+  constructor(polys = []) { this.polys = polys; }
+  static fromMesh(mesh) {
+    mesh.updateMatrixWorld();
+    const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+    const p = g.attributes.position, polys = [];
+    for (let i = 0; i < p.count; i += 3) {
+      const v = [0, 1, 2].map(k => new THREE.Vector3().fromBufferAttribute(p, i + k).applyMatrix4(mesh.matrixWorld));
+      const n = new THREE.Vector3().subVectors(v[1], v[0]).cross(new THREE.Vector3().subVectors(v[2], v[0]));
+      if (n.lengthSq() > 1e-10) polys.push({ v, n: n.normalize(), w: n.dot(v[0]) });
+    }
+    return new CSG(polys);
+  }
+  toGeo() {
+    const pos = [], norm = [];
+    this.polys.forEach(p => {
+      for (let i = 2; i < p.v.length; i++) [p.v[0], p.v[i - 1], p.v[i]].forEach(pt => {
+        pos.push(pt.x, pt.y, pt.z); norm.push(p.n.x, p.n.y, p.n.z);
+      });
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+    return g;
+  }
+  static bsp(polys) {
+    if (!polys.length) return null;
+    const node = { pl: polys[0], list: [], f: null, b: null }, front = [], back = [];
+    polys.forEach(p => {
+      let mask = 0; const t = p.v.map(v => { const d = node.pl.n.dot(v) - node.pl.w; const s = d < -1e-4 ? 2 : d > 1e-4 ? 1 : 0; mask |= s; return s; });
+      if (!mask) node.list.push(p);
+      else if (mask === 1) front.push(p);
+      else if (mask === 2) back.push(p);
+      else {
+        const fv = [], bv = [];
+        for (let i = 0; i < p.v.length; i++) {
+          const j = (i + 1) % p.v.length, vi = p.v[i], vj = p.v[j];
+          if (t[i] !== 2) fv.push(vi);
+          if (t[i] !== 1) bv.push(vi.clone());
+          if ((t[i] | t[j]) === 3) {
+            const k = (node.pl.w - node.pl.n.dot(vi)) / node.pl.n.dot(new THREE.Vector3().subVectors(vj, vi));
+            const mid = vi.clone().lerp(vj, k); fv.push(mid); bv.push(mid.clone());
+          }
+        }
+        if (fv.length >= 3) front.push({ v: fv, n: p.n.clone(), w: p.w });
+        if (bv.length >= 3) back.push({ v: bv, n: p.n.clone(), w: p.w });
+      }
+    });
+    if (front.length) node.f = CSG.bsp(front);
+    if (back.length) node.b = CSG.bsp(back);
+    return node;
+  }
+  static inv(n) {
+    if (!n) return;
+    n.list.forEach(p => { p.v.reverse(); p.n.negate(); p.w = -p.w; });
+    n.pl = { v: n.pl.v, n: n.pl.n.clone().negate(), w: -n.pl.w };
+    CSG.inv(n.f); CSG.inv(n.b); [n.f, n.b] = [n.b, n.f];
+  }
+  static clip(n, polys) {
+    if (!n) return polys;
+    let f = [], b = [];
+    polys.forEach(p => {
+      let mask = 0; const t = p.v.map(v => { const d = n.pl.n.dot(v) - n.pl.w; const s = d < -1e-4 ? 2 : d > 1e-4 ? 1 : 0; mask |= s; return s; });
+      if (!mask) (n.pl.n.dot(p.n) > 0 ? f : b).push(p);
+      else if (mask === 1) f.push(p);
+      else if (mask === 2) b.push(p);
+      else {
+        const fv = [], bv = [];
+        for (let i = 0; i < p.v.length; i++) {
+          const j = (i + 1) % p.v.length, vi = p.v[i], vj = p.v[j];
+          if (t[i] !== 2) fv.push(vi);
+          if (t[i] !== 1) bv.push(vi.clone());
+          if ((t[i] | t[j]) === 3) {
+            const k = (n.pl.w - n.pl.n.dot(vi)) / n.pl.n.dot(new THREE.Vector3().subVectors(vj, vi));
+            const mid = vi.clone().lerp(vj, k); fv.push(mid); bv.push(mid.clone());
+          }
+        }
+        if (fv.length >= 3) f.push({ v: fv, n: p.n.clone(), w: p.w });
+        if (bv.length >= 3) b.push({ v: bv, n: p.n.clone(), w: p.w });
+      }
+    });
+    if (n.f) f = CSG.clip(n.f, f);
+    b = n.b ? CSG.clip(n.b, b) : [];
+    return f.concat(b);
+  }
+  static clipTo(a, b) { if (!a) return; a.list = CSG.clip(b, a.list); CSG.clipTo(a.f, b); CSG.clipTo(a.b, b); }
+  static all(n) { return n ? n.list.concat(CSG.all(n.f), CSG.all(n.b)) : []; }
+  static op(csgA, csgB, mode) {
+    const a = CSG.bsp(csgA.polys.map(p => ({ v: p.v.map(v => v.clone()), n: p.n.clone(), w: p.w })));
+    const b = CSG.bsp(csgB.polys.map(p => ({ v: p.v.map(v => v.clone()), n: p.n.clone(), w: p.w })));
+    if (mode === 'sub') { CSG.inv(a); CSG.clipTo(a, b); CSG.clipTo(b, a); CSG.inv(b); CSG.clipTo(b, a); CSG.inv(b); }
+    else { CSG.clipTo(a, b); CSG.clipTo(b, a); CSG.inv(b); CSG.clipTo(b, a); CSG.inv(b); }
+    const res = CSG.bsp(CSG.all(a).concat(CSG.all(b)));
+    if (mode === 'sub') CSG.inv(res);
+    return new CSG(CSG.all(res));
+  }
+}
+
+// === 2. СЦЕНА THREE.JS И СОЗДАНИЕ ДЕТАЛЕЙ ===
+let scene, camera, renderer, objs = [], sel = null, sec = null, mode = 'sel', style = 'sh';
+let sph = { r: 160, t: 0.8, p: 1.0 }, tgt = new THREE.Vector3(0, 10, 0), drag = null, prev = { x: 0, y: 0 };
+let ruler = false, rPts = [], rGrp = new THREE.Group();
+
+function init() {
+  const c = document.getElementById('c3d'), w = document.getElementById('vWrap');
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(45, w.clientWidth / w.clientHeight, 1, 4000);
+  updCam();
+  renderer = new THREE.WebGLRenderer({ canvas: c, antialias: true, alpha: true });
+  renderer.setSize(w.clientWidth, w.clientHeight);
+  const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
+  dirLight.position.set(100, 180, 120);
+  scene.add(new THREE.AmbientLight(0xffffff, 0.6), dirLight);
+  scene.add(new THREE.GridHelper(400, 40, 0x4f5b6e, 0x2c333f), new THREE.AxesHelper(40), rGrp);
+  bindEvents(c);
+  window.onresize = () => { camera.aspect = w.clientWidth / w.clientHeight; camera.updateProjectionMatrix(); renderer.setSize(w.clientWidth, w.clientHeight); };
+  window.onkeydown = e => { if (e.target.tagName !== 'INPUT' && (e.key === 'Delete' || e.key === 'Backspace')) delSel(); };
+  (function loop() { requestAnimationFrame(loop); renderer.render(scene, camera); })();
+}
+
+function addMesh(geo, name, pos = [0, 0, 0], matVal = '7850|#8c9ba5') {
+  const [dens, col] = matVal.split('|');
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: col, metalness: 0.6, roughness: 0.35, polygonOffset: true, polygonOffsetFactor: 1 }));
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 28), new THREE.LineBasicMaterial({ color: 0x111418 }));
+  mesh.add(edges);
+  mesh.position.set(...pos);
+  const item = { id: Math.random(), name: `${name}:${objs.length + 1}`, mesh, edges, dens: +dens, col, matVal };
+  mesh.userData.item = item;
+  scene.add(mesh); objs.push(item);
+  setStyle(style); select(item);
+  return item;
+}
+
+function addBody(t) {
+  if (t === 'box') addMesh(new THREE.BoxGeometry(40, 30, 40), 'Блок', [0, 15, 0]);
+  if (t === 'cyl') addMesh(new THREE.CylinderGeometry(18, 18, 40, 28), 'Цилиндр', [0, 20, 0]);
+  if (t === 'sph') addMesh(new THREE.SphereGeometry(20, 24, 18), 'Сфера', [0, 20, 0]);
+  if (t === 'cone') addMesh(new THREE.ConeGeometry(20, 40, 28), 'Конус', [0, 20, 0]);
+  if (t === 'pipe') {
+    const s = new THREE.Shape(); s.absarc(0, 0, 20, 0, 6.284);
+    const h = new THREE.Path(); h.absarc(0, 0, 11, 0, 6.284, true); s.holes.push(h);
+    const g = new THREE.ExtrudeGeometry(s, { depth: 35, bevelEnabled: false, curveSegments: 24 }); g.rotateX(-1.5708);
+    addMesh(g, 'Втулка');
+  }
+  if (t === 'gear') {
+    const s = new THREE.Shape(), z = 16, r1 = 17, r2 = 22, step = 6.2832 / z;
+    for (let i = 0; i < z; i++) {
+      const a = i * step;
+      [[r1, a], [r1, a + step * .2], [r2, a + step * .35], [r2, a + step * .65], [r1, a + step * .8]].forEach(([r, ang], k) =>
+        (i === 0 && k === 0) ? s.moveTo(Math.cos(ang) * r, Math.sin(ang) * r) : s.lineTo(Math.cos(ang) * r, Math.sin(ang) * r));
+    }
+    const h = new THREE.Path(); h.absarc(0, 0, 7, 0, 6.284, true); s.holes.push(h);
+    const g = new THREE.ExtrudeGeometry(s, { depth: 12, bevelEnabled: false }); g.rotateX(-1.5708);
+    addMesh(g, 'Шестерня Z=16');
+  }
+  if (t === 'thread') {
+    const pos = [], idx = [], turns = 14, st = turns * 18, rad = 24;
+    for (let i = 0; i <= st; i++) {
+      const y = (i / st) * 32, ph = (i / 18) * 6.2832;
+      for (let j = 0; j <= rad; j++) {
+        const th = (j / rad) * 6.2832, w = Math.abs((((th - ph) / 6.2832) % 1 + 1) % 1 - 0.5) * 2;
+        const r = 6.9 + w * 1.1; pos.push(Math.cos(th) * r, y, Math.sin(th) * r);
+      }
+    }
+    for (let i = 0; i < st; i++) for (let j = 0; j < rad; j++) {
+      const a = i * (rad + 1) + j, b = a + 1, c = a + rad + 1, d = c + 1; idx.push(a, c, b, b, c, d);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+    addMesh(g, 'Резьба М16');
+  }
+}
+
+// Интерактивный учебный пример из руководства
+function runDemoLesson() {
+  document.getElementById('helpModal').classList.remove('open');
+  clearAll();
+  const base = addMesh(new THREE.CylinderGeometry(35, 35, 10, 32), 'Диск_Фланца', [0, 5, 0], '7850|#8c9ba5');
+  const hole = addMesh(new THREE.CylinderGeometry(14, 14, 24, 24), 'Центр_Отверстие', [0, 5, 0], '2780|#c8d2dc');
+  select(base); select(hole, true);
+  boolOp('sub');
+  const bolt = addMesh(new THREE.CylinderGeometry(3.5, 3.5, 16, 16), 'Крепёж', [25, 8, 0], '8500|#d4af37');
+  select(bolt);
+  arrCirc();
+  fitView();
+  toast('Учебная сборка «Фланец с крепежом» построена!');
+}
+
+// === 3. БУЛЕВЫ ОПЕРАЦИИ, ФАСКА И МАССИВ ===
+function boolOp(op) {
+  if (!sel || !sec || sel === sec) return toast('Выделите 2 тела: [1] ЛКМ и [2] Ctrl+Клик');
+  const res = CSG.op(CSG.fromMesh(sel.mesh), CSG.fromMesh(sec.mesh), op).toGeo();
+  if (!res.attributes.position.count) return toast('Тела не пересекаются');
+  const name = (op === 'sub' ? 'Вычитание' : 'Объединение'), mat = sel.matVal;
+  [sel, sec].forEach(o => { scene.remove(o.mesh); objs = objs.filter(x => x !== o); });
+  sec = null;
+  addMesh(res, name, [0, 0, 0], mat);
+  toast(name + ' выполнено');
+}
+
+function chamfer() {
+  if (!sel) return toast('Выберите деталь');
+  const box = new THREE.Box3().setFromObject(sel.mesh), sz = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  const b = Math.min(sz.x, sz.y, sz.z) * 0.12, w = Math.max(2, sz.x - b * 2), d = Math.max(2, sz.z - b * 2), h = Math.max(2, sz.y - b * 2);
+  const s = new THREE.Shape(); s.moveTo(-w / 2, -d / 2); s.lineTo(w / 2, -d / 2); s.lineTo(w / 2, d / 2); s.lineTo(-w / 2, d / 2);
+  const g = new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 2 });
+  g.rotateX(-1.5708); g.translate(0, -h / 2, 0);
+  sel.mesh.geometry.dispose(); sel.mesh.geometry = g; sel.mesh.position.copy(c); sel.mesh.rotation.set(0, 0, 0); sel.mesh.scale.set(1, 1, 1);
+  sel.mesh.remove(sel.edges);
+  sel.edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 28), new THREE.LineBasicMaterial({ color: 0x00e5ff }));
+  sel.mesh.add(sel.edges); syncUI(); toast('Кромки обработаны');
+}
+
+function arrCirc() {
+  if (!sel) return toast('Выберите деталь');
+  const base = sel, m = base.mesh, rad = Math.hypot(m.position.x, m.position.z) || 45, a0 = Math.atan2(m.position.z, m.position.x);
+  for (let i = 1; i < 6; i++) {
+    const a = a0 + i * 1.0472, copy = addMesh(m.geometry.clone(), base.name + '_М', [Math.cos(a) * rad, m.position.y, Math.sin(a) * rad], base.matVal);
+    copy.mesh.rotation.set(m.rotation.x, m.rotation.y - i * 1.0472, m.rotation.z);
+  }
+  select(base); toast('Круговой массив (6 шт.) построен');
+}
+
+// === 4. ЭКСПОРТ В .3MF, .STL И .OBJ (ЧИСТЫЕ DATA:URL БЕЗ BLOB) ===
+let lastExport = { bytes: null, b64: '', name: '', mime: '' };
+function bytesToBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 8192) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+  }
+  return btoa(bin);
+}
+
+function buildHelperHtmlString(name, dataUrl) {
+  return `<!DOCTYPE html><meta charset="utf-8"><title>Скачать ${name}</title><body style="background:#1b1e23;color:#fff;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;gap:14px"><h2>Файл ${name} готов!</h2><a id="d" href="${dataUrl}" download="${name}" style="background:#1890ff;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:bold">⬇ Скачать ${name}</a><script>document.getElementById("d").click();<\/script></body>`;
+}
+
+function exportFile(fmt) {
+  if (!objs.length) return toast('Сцена пуста');
+  let bytes, mime, filename, previewText = '';
+  const enc = new TextEncoder();
+
+  if (fmt === '3mf') {
+    let objXml = '', buildXml = '', cfgXml = '';
+    objs.forEach((o, idx) => {
+      o.mesh.updateMatrixWorld();
+      const g = o.mesh.geometry, p = g.attributes.position, v = new THREE.Vector3(), id = idx + 1;
+      const safeName = o.name.replace(/[<>&"']/g, '_');
+      let vXml = '', tXml = '';
+      for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(o.mesh.matrixWorld); vXml += `<vertex x="${v.x.toFixed(3)}" y="${(-v.z).toFixed(3)}" z="${v.y.toFixed(3)}"/>\n`; }
+      const ix = g.index;
+      if (ix) for (let i = 0; i < ix.count; i += 3) tXml += `<triangle v1="${ix.getX(i)}" v2="${ix.getX(i + 1)}" v3="${ix.getX(i + 2)}"/>\n`;
+      else for (let i = 0; i < p.count; i += 3) tXml += `<triangle v1="${i}" v2="${i + 1}" v3="${i + 2}"/>\n`;
+      objXml += `<object id="${id}" name="${safeName}" type="model"><mesh><vertices>\n${vXml}</vertices><triangles>\n${tXml}</triangles></mesh></object>\n`;
+      buildXml += `<item objectid="${id}"/>\n`;
+      cfgXml += `<object id="${id}"><metadata key="name" value="${safeName}"/><part id="1" subtype="normal_part"><metadata key="name" value="${safeName}"/></part></object>\n`;
+    });
+    const modelXml = `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n<resources>\n${objXml}</resources>\n<build>\n${buildXml}</build>\n</model>`;
+    const ctXml = `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/><Default Extension="config" ContentType="text/xml"/></Types>`;
+    const relXml = `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`;
+    const modelCfg = `<?xml version="1.0" encoding="UTF-8"?>\n<config>\n${cfgXml}</config>`;
+    bytes = makeZipBytes([
+      { n: '[Content_Types].xml', d: ctXml },
+      { n: '_rels/.rels', d: relXml },
+      { n: '3D/3dmodel.model', d: modelXml },
+      { n: 'Metadata/model_settings.config', d: modelCfg }
+    ]);
+    mime = 'application/vnd.ms-package.3dmanufacturing-3dmodel+xml'; filename = 'kompas_model.3mf'; previewText = modelXml;
+  } else if (fmt === 'stl') {
+    let stl = 'solid kompas_model\n';
+    objs.forEach(o => {
+      o.mesh.updateMatrixWorld();
+      const g = o.mesh.geometry.index ? o.mesh.geometry.toNonIndexed() : o.mesh.geometry, p = g.attributes.position;
+      for (let i = 0; i < p.count; i += 3) {
+        const pts = [0, 1, 2].map(k => new THREE.Vector3().fromBufferAttribute(p, i + k).applyMatrix4(o.mesh.matrixWorld));
+        const n = new THREE.Vector3().subVectors(pts[1], pts[0]).cross(new THREE.Vector3().subVectors(pts[2], pts[0])).normalize();
+        stl += `facet normal ${n.x.toFixed(4)} ${(-n.z).toFixed(4)} ${n.y.toFixed(4)}\n outer loop\n` +
+               pts.map(v => `  vertex ${v.x.toFixed(4)} ${(-v.z).toFixed(4)} ${v.y.toFixed(4)}`).join('\n') + `\n endloop\nendfacet\n`;
+      }
+    });
+    stl += 'endsolid kompas_model';
+    bytes = enc.encode(stl); mime = 'application/octet-stream'; filename = 'kompas_model.stl'; previewText = stl;
+  } else {
+    let obj = '# KOMPAS-Web 3D\n', off = 1;
+    objs.forEach(o => {
+      o.mesh.updateMatrixWorld();
+      const g = o.mesh.geometry, p = g.attributes.position, v = new THREE.Vector3();
+      for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(o.mesh.matrixWorld); obj += `v ${v.x.toFixed(4)} ${v.y.toFixed(4)} ${v.z.toFixed(4)}\n`; }
+      const ix = g.index;
+      if (ix) for (let i = 0; i < ix.count; i += 3) obj += `f ${ix.getX(i) + off} ${ix.getX(i + 1) + off} ${ix.getX(i + 2) + off}\n`;
+      else for (let i = 0; i < p.count; i += 3) obj += `f ${i + off} ${i + 1 + off} ${i + 2 + off}\n`;
+      off += p.count;
+    });
+    bytes = enc.encode(obj); mime = 'text/plain;charset=utf-8'; filename = 'kompas_model.obj'; previewText = obj;
+  }
+
+  lastExport = { bytes, b64: bytesToBase64(bytes), name: filename, mime };
+  const dataUrl = `data:${mime};base64,${lastExport.b64}`;
+  const helperHtml = buildHelperHtmlString(filename, dataUrl);
+
+  const link = document.getElementById('dlDirectLink');
+  link.href = dataUrl;
+  link.download = filename;
+
+  const openTab = document.getElementById('openHelperTab');
+  openTab.href = 'data:text/html;charset=utf-8,' + encodeURIComponent(helperHtml);
+
+  document.getElementById('expTitle').textContent = `Экспорт: ${filename} (${(bytes.length / 1024).toFixed(1)} КБ)`;
+  document.getElementById('expNameBadge').textContent = filename;
+  document.getElementById('expArea').value = previewText;
+  document.getElementById('expModal').classList.add('open');
+}
+
+function copyTextSafe(str, okMsg) {
+  const ta = document.getElementById('expArea'), old = ta.value;
+  ta.value = str; ta.select();
+  document.execCommand('copy');
+  ta.value = old;
+  toast(okMsg);
+}
+
+function copyExpText() {
+  copyTextSafe(document.getElementById('expArea').value, 'Текст модели скопирован в буфер!');
+}
+
+function copyHelperHtml() {
+  const dataUrl = `data:${lastExport.mime};base64,${lastExport.b64}`;
+  copyTextSafe(buildHelperHtmlString(lastExport.name, dataUrl), 'HTML-файл скопирован! Вставьте в Блокнот, сохраните как save.html и откройте');
+}
+
+function makeZipBytes(files) {
+  const enc = new TextEncoder(), tbl = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1); tbl[i] = c; }
+  const crc32 = b => { let c = -1; for (let i = 0; i < b.length; i++) c = tbl[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ -1) >>> 0; };
+  const loc = [], cen = []; let off = 0;
+  files.forEach(f => {
+    const nb = enc.encode(f.n), db = enc.encode(f.d), crc = crc32(db);
+    const lh = new Uint8Array(30 + nb.length), lv = new DataView(lh.buffer);
+    lv.setUint32(0, 0x04034b50, true); lv.setUint16(4, 20, true); lv.setUint32(14, crc, true);
+    lv.setUint32(18, db.length, true); lv.setUint32(22, db.length, true); lv.setUint16(26, nb.length, true); lh.set(nb, 30);
+    const ch = new Uint8Array(46 + nb.length), cv = new DataView(ch.buffer);
+    cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true); cv.setUint32(16, crc, true);
+    cv.setUint32(20, db.length, true); cv.setUint32(24, db.length, true); cv.setUint16(28, nb.length, true); cv.setUint32(42, off, true); ch.set(nb, 46);
+    loc.push(lh, db); cen.push(ch); off += lh.length + db.length;
+  });
+  const cSz = cen.reduce((s, b) => s + b.length, 0), eocd = new Uint8Array(22), ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, files.length, true); ev.setUint16(10, files.length, true); ev.setUint32(12, cSz, true); ev.setUint32(16, off, true);
+  const parts = [...loc, ...cen, eocd], total = parts.reduce((s, b) => s + b.length, 0), out = new Uint8Array(total);
+  let pos = 0; parts.forEach(p => { out.set(p, pos); pos += p.length; });
+  return out;
+}
+
+// === 5. 2D ЭСКИЗ, ВЫДЕЛЕНИЕ, СВОЙСТВА И НАВИГАЦИЯ ===
+let skPts = [], skCur = null;
+function openSketch() { document.getElementById('skModal').classList.add('open'); skPts = []; const c = document.getElementById('c2d'); c.width = c.parentElement.clientWidth; c.height = c.parentElement.clientHeight; drawSk(); }
+function drawSk() {
+  const c = document.getElementById('c2d'), ctx = c.getContext('2d'), cx = c.width / 2, cy = c.height / 2;
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.strokeStyle = '#262d38';
+  for (let x = cx % 20; x < c.width; x += 20) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, c.height); ctx.stroke(); }
+  for (let y = cy % 20; y < c.height; y += 20) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(c.width, y); ctx.stroke(); }
+  if (skPts.length) {
+    ctx.strokeStyle = '#00e5ff'; ctx.fillStyle = 'rgba(0,229,255,.15)'; ctx.beginPath();
+    skPts.forEach((p, i) => i ? ctx.lineTo(cx + p.x * 2, cy - p.y * 2) : ctx.moveTo(cx + p.x * 2, cy - p.y * 2));
+    if (skCur) ctx.lineTo(cx + skCur.x * 2, cy - skCur.y * 2);
+    if (skPts.length >= 3) { ctx.closePath(); ctx.fill(); }
+    ctx.stroke();
+  }
+}
+document.getElementById('c2d').onmousemove = e => { const r = e.target.getBoundingClientRect(); skCur = { x: Math.round((e.clientX - r.left - e.target.width / 2) / 10) * 5, y: Math.round(-(e.clientY - r.top - e.target.height / 2) / 10) * 5 }; drawSk(); };
+document.getElementById('c2d').onclick = () => { if (skCur) { skPts.push({ ...skCur }); drawSk(); } };
+function extrudeSk() {
+  if (skPts.length < 3) return toast('Нужно минимум 3 точки');
+  const s = new THREE.Shape(); skPts.forEach((p, i) => i ? s.lineTo(p.x, p.y) : s.moveTo(p.x, p.y));
+  const g = new THREE.ExtrudeGeometry(s, { depth: +document.getElementById('extH').value || 25, bevelEnabled: false }); g.rotateX(-1.5708);
+  addMesh(g, 'Выдавливание'); document.getElementById('skModal').classList.remove('open');
+}
+
+function select(item, isSec = false) {
+  if (isSec && sel && item && sel !== item) {
+    if (sec) sec.edges.material.color.setHex(0x111418);
+    sec = item; sec.edges.material.color.setHex(0xfa8c16); renderTree(); return;
+  }
+  if (sel) sel.edges.material.color.setHex(0x111418);
+  if (sec) { sec.edges.material.color.setHex(0x111418); sec = null; }
+  sel = item;
+  document.getElementById('noSel').style.display = sel ? 'none' : 'block';
+  document.getElementById('props').style.display = sel ? 'flex' : 'none';
+  if (sel) { sel.edges.material.color.setHex(0x00e5ff); syncUI(); }
+  renderTree();
+}
+
+function syncUI() {
+  if (!sel) return;
+  const m = sel.mesh;
+  document.getElementById('pName').value = sel.name; document.getElementById('pMat').value = sel.matVal;
+  ['px', 'py', 'pz'].forEach((id, i) => document.getElementById(id).value = Math.round(m.position.toArray()[i] * 10) / 10);
+  ['rx', 'ry', 'rz'].forEach((id, i) => document.getElementById(id).value = Math.round(THREE.MathUtils.radToDeg(m.rotation.toArray()[i])));
+  ['sx', 'sy', 'sz'].forEach((id, i) => document.getElementById(id).value = Math.round(m.scale.toArray()[i] * 100) / 100);
+
+  m.updateMatrixWorld();
+  const sz = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3()), g = m.geometry, p = g.attributes.position, ix = g.index;
+  let vol = 0; const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const cnt = ix ? ix.count : p.count;
+  for (let i = 0; i < cnt; i += 3) {
+    a.fromBufferAttribute(p, ix ? ix.getX(i) : i).applyMatrix4(m.matrixWorld);
+    b.fromBufferAttribute(p, ix ? ix.getX(i + 1) : i + 1).applyMatrix4(m.matrixWorld);
+    c.fromBufferAttribute(p, ix ? ix.getX(i + 2) : i + 2).applyMatrix4(m.matrixWorld);
+    vol += a.dot(b.cross(c)) / 6;
+  }
+  vol = Math.abs(vol);
+  document.getElementById('mcx').innerHTML = `Габариты: <b>${sz.x.toFixed(1)}×${sz.y.toFixed(1)}×${sz.z.toFixed(1)} мм</b><br>Объём: <b>${(vol / 1000).toFixed(2)} см³</b> | Масса: <b>${((vol / 1e9) * sel.dens * 1000).toFixed(1)} г</b>`;
+}
+
+function applyUI(matChanged = false) {
+  if (!sel) return;
+  sel.name = document.getElementById('pName').value;
+  if (matChanged) { sel.matVal = document.getElementById('pMat').value; const [d, c] = sel.matVal.split('|'); sel.dens = +d; sel.col = c; sel.mesh.material.color.set(c); }
+  sel.mesh.position.set(+document.getElementById('px').value || 0, +document.getElementById('py').value || 0, +document.getElementById('pz').value || 0);
+  sel.mesh.rotation.set(THREE.MathUtils.degToRad(+document.getElementById('rx').value || 0), THREE.MathUtils.degToRad(+document.getElementById('ry').value || 0), THREE.MathUtils.degToRad(+document.getElementById('rz').value || 0));
+  sel.mesh.scale.set(Math.max(0.05, +document.getElementById('sx').value || 1), Math.max(0.05, +document.getElementById('sy').value || 1), Math.max(0.05, +document.getElementById('sz').value || 1));
+  syncUI(); renderTree();
+}
+
+function renderTree() {
+  document.getElementById('cnt').textContent = objs.length;
+  const el = document.getElementById('tree'); el.innerHTML = '';
+  objs.forEach(o => {
+    const d = document.createElement('div');
+    d.className = 'item' + (o === sel ? ' sel' : '') + (o === sec ? ' sec' : '');
+    d.innerHTML = `<span>${o.name}${o === sel ? ' [1]' : o === sec ? ' [2]' : ''}</span><span>✕</span>`;
+    d.onclick = e => select(o, e.ctrlKey || e.metaKey);
+    d.lastChild.onclick = e => { e.stopPropagation(); scene.remove(o.mesh); objs = objs.filter(x => x !== o); if (o === sel) select(objs[objs.length - 1] || null); else renderTree(); };
+    el.appendChild(d);
+  });
+}
+
+function dupSel() { if (sel) addMesh(sel.mesh.geometry.clone(), sel.name, [sel.mesh.position.x + 25, sel.mesh.position.y, sel.mesh.position.z + 25], sel.matVal); }
+function delSel() { if (sel) { scene.remove(sel.mesh); objs = objs.filter(x => x !== sel); select(objs[objs.length - 1] || null); } }
+function clearAll() { objs.forEach(o => scene.remove(o.mesh)); objs = []; sec = null; select(null); }
+function setMode(m) { mode = m; ['sel', 'mov', 'rot'].forEach(k => document.getElementById('m-' + k).classList.toggle('act', k === m)); }
+function setStyle(s) {
+  style = s; ['sh', 'wr', 'xr'].forEach(k => document.getElementById('st-' + k).classList.toggle('act', k === s));
+  objs.forEach(o => { o.mesh.material.wireframe = s === 'wr'; o.mesh.material.transparent = s === 'xr'; o.mesh.material.opacity = s === 'xr' ? 0.4 : 1; });
+}
+function toggleRuler() { ruler = !ruler; rPts = []; while (rGrp.children.length) rGrp.remove(rGrp.children[0]); document.getElementById('btn-rl').classList.toggle('act', ruler); }
+
+function bindEvents(c) {
+  const ray = new THREE.Raycaster(), m = new THREE.Vector2(), pl = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  c.oncontextmenu = e => e.preventDefault();
+  c.onmousedown = e => {
+    const r = c.getBoundingClientRect(); prev = { x: e.clientX, y: e.clientY };
+    m.x = ((e.clientX - r.left) / r.width) * 2 - 1; m.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+    if (e.button === 2 || e.shiftKey) { drag = 'pan'; return; }
+    ray.setFromCamera(m, camera);
+    const hit = ray.intersectObjects(objs.map(o => o.mesh), false)[0];
+    if (ruler) {
+      const pt = hit ? hit.point : ray.ray.intersectPlane(pl, new THREE.Vector3());
+      if (pt) {
+        rPts.push(pt.clone());
+        const dot = new THREE.Mesh(new THREE.SphereGeometry(1.5), new THREE.MeshBasicMaterial({ color: 0xfa8c16 }));
+        dot.position.copy(pt);
+        rGrp.add(dot);
+        if (rPts.length === 2) { rGrp.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(rPts), new THREE.LineBasicMaterial({ color: 0xfa8c16 }))); toast(`Дистанция: ${rPts[0].distanceTo(rPts[1]).toFixed(2)} мм`); rPts = []; }
+      }
+      return;
+    }
+    if (hit) { select(hit.object.userData.item, e.ctrlKey || e.metaKey); drag = mode !== 'sel' ? 'obj' : 'orb'; }
+    else drag = 'orb';
+  };
+  window.onmousemove = e => {
+    const dx = e.clientX - prev.x, dy = e.clientY - prev.y; prev = { x: e.clientX, y: e.clientY };
+    const r = c.getBoundingClientRect(); m.x = ((e.clientX - r.left) / r.width) * 2 - 1; m.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+    ray.setFromCamera(m, camera); const pt = new THREE.Vector3();
+    if (ray.ray.intersectPlane(pl, pt)) document.getElementById('stXYZ').textContent = `X:${pt.x.toFixed(0)} Y:0 Z:${pt.z.toFixed(0)}`;
+    if (!drag) return;
+    if (drag === 'obj' && sel) {
+      if (mode === 'mov') { sel.mesh.position.x = Math.round(pt.x / 5) * 5; sel.mesh.position.z = Math.round(pt.z / 5) * 5; }
+      if (mode === 'rot') sel.mesh.rotation.y += dx * 0.02;
+      syncUI();
+    } else if (drag === 'orb') { sph.t -= dx * 0.008; sph.p = Math.max(0.05, Math.min(3.09, sph.p - dy * 0.008)); updCam(); }
+    else if (drag === 'pan') {
+      const rt = new THREE.Vector3(), up = new THREE.Vector3(); camera.getWorldDirection(up);
+      rt.crossVectors(up, camera.up).normalize(); up.crossVectors(rt, up).normalize();
+      tgt.addScaledVector(rt, -dx * sph.r * 0.0012).addScaledVector(up, dy * sph.r * 0.0012); updCam();
+    }
+  };
+  window.onmouseup = () => drag = null;
+  c.onwheel = e => { e.preventDefault(); sph.r = Math.max(20, Math.min(1000, sph.r * (e.deltaY > 0 ? 1.1 : 0.9))); updCam(); };
+}
+
+function updCam() {
+  camera.position.set(tgt.x + sph.r * Math.sin(sph.p) * Math.sin(sph.t), tgt.y + sph.r * Math.cos(sph.p), tgt.z + sph.r * Math.sin(sph.p) * Math.cos(sph.t));
+  camera.lookAt(tgt);
+}
+function camView(x, y, z) { sph.t = Math.atan2(x, z); sph.p = Math.acos(y / Math.hypot(x, y, z)); updCam(); }
+function fitView() {
+  if (!objs.length) { tgt.set(0, 10, 0); sph.r = 160; return updCam(); }
+  const b = new THREE.Box3(); objs.forEach(o => b.expandByObject(o.mesh)); tgt.copy(b.getCenter(new THREE.Vector3()));
+  const s = b.getSize(new THREE.Vector3()); sph.r = Math.max(s.x, s.y, s.z, 40) * 2.1; updCam();
+}
+function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._id); t._id = setTimeout(() => t.classList.remove('show'), 2500); }
+window.onload = init;
+</script>
+</body>
+</html>
+
+
